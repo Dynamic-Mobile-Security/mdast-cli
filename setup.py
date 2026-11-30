@@ -6,7 +6,7 @@ with open("README.md", "r") as fh:
 setup(
     name="mdast_cli",
 
-    version='2026.11.7',
+    version='2026.11.8',
 
     python_requires='>=3.12',
 

@@ -317,12 +317,14 @@ class mDastBase:
                              data={'architecture_type': architecture_type},
                              verify=False)
 
-    def create_manual_scan(self, project_id, profile_id, app_id, arch_id):
+    def create_manual_scan(self, project_id, profile_id, app_id, arch_id, comparison_baseline=None):
         data = {
             'application_id': app_id,
             'architecture_id': arch_id,
             'type': 0
         }
+        if comparison_baseline:
+            data['comparison_baseline'] = comparison_baseline
         if project_id:
             data['project_id'] = project_id
         if profile_id:
@@ -332,13 +334,15 @@ class mDastBase:
                              data=json.dumps(data),
                              verify=False)
 
-    def create_auto_scan(self, project_id, profile_id, app_id, arch_id, test_case_id):
+    def create_auto_scan(self, project_id, profile_id, app_id, arch_id, test_case_id, comparison_baseline=None):
         data = {
             'application_id': app_id,
             'architecture_id': arch_id,
             'test_case_id': test_case_id,
             'type': 1
         }
+        if comparison_baseline:
+            data['comparison_baseline'] = comparison_baseline
         if project_id:
             data['project_id'] = project_id
         if profile_id:
@@ -348,12 +352,14 @@ class mDastBase:
                              data=json.dumps(data),
                              verify=False)
 
-    def create_appium_scan(self, project_id, profile_id, app_id, arch_id, appium_script_path):
+    def create_appium_scan(self, project_id, profile_id, app_id, arch_id, appium_script_path, comparison_baseline=None):
         data = {
             'application_id': app_id,
             'architecture_id': arch_id,
             'type': 2
         }
+        if comparison_baseline:
+            data['comparison_baseline'] = comparison_baseline
         headers = {
             'Authorization': self.headers['Authorization']
         }
