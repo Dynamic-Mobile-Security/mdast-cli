@@ -702,6 +702,17 @@ Select the target architecture/OS version for scanning:
 mdast_cli ... --architecture_id 5  # Use architecture ID 5
 ```
 
+### Android comparison baseline
+
+For an Android profile with the **Compare 2 versions of application** module enabled, add the optional `--baseline` argument to your normal scan command. The primary file and the selected testcase are scanned as usual. The baseline applies only to that scan.
+
+| Additional arguments | Baseline used by the comparison module |
+| --- | --- |
+| `--file_path candidate.apk --baseline file:approved.apk` | The approved APK is uploaded or reused. Only the candidate gets a scan. |
+| `--file_path candidate.apk --baseline scan:123` | The application from scan 123 in the same project. |
+
+Use the usual `--distribution_system file`, authentication and profile options. Without `--baseline`, the module uses its configured defaults. This option requires server support. The CLI starts the scan only after its creation response confirms the requested baseline.
+
 ### Profile Management
 
 **Parameter:** `--profile_id <id>` (optional)

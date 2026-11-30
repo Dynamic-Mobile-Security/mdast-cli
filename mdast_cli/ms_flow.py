@@ -19,6 +19,8 @@ import time
 
 import requests
 
+from mdast_cli.baseline import prepare_baseline, check_baseline_ack
+
 from mdast_cli.helpers.const import (ACTIVE_STAGES, ANDROID_EXTENSIONS, DEFAULT_ANDROID_ARCHITECTURE,
                                      IOS_ARCHITECTURE_PRIORITY, END_SCAN_TIMEOUT, LONG_TRY, OS_ANDROID,
                                      OS_IOS, PRE_START_STAGES, REPORT_TIMEOUT, SLEEP_TIMEOUT,
@@ -456,18 +458,38 @@ def _run_microservices_flow(arguments, url, token, app_file, user_agent, verify)
     precheck_type = 'AUTO' if testcase_id is not None else 'MANUAL'
     run_precheck_gate(mdast, app_md5, profile_id, testcase_id, precheck_type, os_version=os_version)
 
+    def ensure_baseline_uploaded(path, digest):
+        lookup = mdast.check_app_md5(None, digest)
+        if lookup.status_code != 200:
+            _exit_on_http_error(lookup, 'Baseline lookup')
+        matches = _json_or_exit(lookup, 'Baseline lookup')
+        if isinstance(matches, list) and matches:
+            return matches[0]
+        return _upload_application(mdast, path, resolve_upload_timeout())
+
+    try:
+        baseline_options = prepare_baseline(getattr(arguments, 'baseline', None), ensure_baseline_uploaded)
+    except (OSError, ValueError) as error:
+        logger.error('Cannot prepare baseline: %s', error)
+        sys.exit(ExitCode.SCAN_FAILED)
+
     logger.info(f'Creating scan for application {sanitize(app_id)}')
     if testcase_id is not None:
         create_resp = mdast.create_auto_scan(
-            project_id, profile_id, app_md5, None, testcase_id, os_version=os_version,
+            project_id, profile_id, app_md5, None, testcase_id, os_version=os_version, **baseline_options,
         )
         scan_type = 'auto_stingray'
     else:
-        create_resp = mdast.create_manual_scan(project_id, profile_id, app_md5, os_version=os_version)
+        create_resp = mdast.create_manual_scan(project_id, profile_id, app_md5, os_version=os_version, **baseline_options)
         scan_type = 'manual'
     if create_resp.status_code not in (200, 201):
         _exit_on_http_error(create_resp, 'Creating scan')
     scan = _json_or_exit(create_resp, 'Creating scan')
+    try:
+        check_baseline_ack(scan, baseline_options)
+    except ValueError as error:
+        logger.error('%s', error)
+        sys.exit(ExitCode.SCAN_FAILED)
     scan_id = scan.get('id')
     if not scan_id:
         logger.error(f'Something went wrong while creating scan: {scan}')

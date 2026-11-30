@@ -176,7 +176,7 @@ class mDastMicroservices(mDastBase):
                              verify=self.verify,
                              timeout=self.timeout)
 
-    def _create_scan(self, project_id, profile_id, app_md5, test_case_id, scan_type, os_version=None):
+    def _create_scan(self, project_id, profile_id, app_md5, test_case_id, scan_type, os_version=None, comparison_baseline=None):
         # scanyon: AUTO requires testcase_id; a scan without a test case is MANUAL
         # (install/launch/wait/stop semantics, wait=True on the server side).
         # testcase_id key is mandatory in ScanIn even when null.
@@ -186,6 +186,8 @@ class mDastMicroservices(mDastBase):
             'testcase_id': test_case_id,
             'fsm_locked': True,
         }
+        if comparison_baseline:
+            data['comparison_baseline'] = comparison_baseline
         if project_id:
             data['project_id'] = project_id
         if profile_id:
@@ -198,13 +200,15 @@ class mDastMicroservices(mDastBase):
                              verify=self.verify,
                              timeout=self.timeout)
 
-    def create_manual_scan(self, project_id, profile_id, app_md5, arch_id=None, os_version=None):
+    def create_manual_scan(self, project_id, profile_id, app_md5, arch_id=None, os_version=None, comparison_baseline=None):
         # arch_id accepted and ignored (microservices resolve platform from app metadata)
-        return self._create_scan(project_id, profile_id, app_md5, None, 'MANUAL', os_version=os_version)
+        return self._create_scan(project_id, profile_id, app_md5, None, 'MANUAL', os_version=os_version,
+                                 comparison_baseline=comparison_baseline)
 
-    def create_auto_scan(self, project_id, profile_id, app_md5, arch_id, test_case_id, os_version=None):
+    def create_auto_scan(self, project_id, profile_id, app_md5, arch_id, test_case_id, os_version=None, comparison_baseline=None):
         return self._create_scan(
             project_id, profile_id, app_md5, test_case_id, 'AUTO', os_version=os_version,
+            comparison_baseline=comparison_baseline,
         )
 
     def create_appium_scan(self, project_id, profile_id, app_id, arch_id, appium_script_path):

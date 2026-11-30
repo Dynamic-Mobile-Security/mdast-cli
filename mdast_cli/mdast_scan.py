@@ -33,6 +33,7 @@ from mdast_cli_core.factory import (MODE_MICROSERVICES, MODE_MONOLITH, ModeDetec
                                     resolve_installation_mode, tls_verify_enabled)
 from mdast_cli.cr_report_generator import generate_cr
 from mdast_cli import __version__
+from mdast_cli.baseline import parse_baseline, prepare_baseline, check_baseline_ack
 
 USER_AGENT = f'mdast_cli/{__version__}'
 
@@ -68,6 +69,8 @@ For detailed information about specific distribution system see README.md
     
     # Main options
     main_group = parser.add_argument_group('Main Options', 'General parameters for utility operation')
+    main_group.add_argument('--baseline', type=parse_baseline, metavar='file:APK|scan:ID',
+                            help='Compare this Android scan against a local APK or an earlier scan in the project.')
     main_group.add_argument('--download_only', '-d', action='store_true',
                            help='Download application without starting scan. '
                                 'When using this option, --url, --company_id, --token parameters are not required. '
@@ -405,6 +408,8 @@ For detailed information about specific distribution system see README.md
 
     args = parser.parse_args()
 
+    if args.baseline and args.download_only:
+        parser.error('--baseline requires a scan')
     if args.report_timeout <= 0:
         parser.error('--report-timeout must be a positive integer number of seconds')
 
@@ -612,21 +617,44 @@ def run_monolith_flow(arguments, url, token, company_id, app_file, appstore_app_
         application = upload_application_resp.json()
         logger.info(f"Application uploaded successfully. Application id: {application['id']}")
 
+    def ensure_baseline_uploaded(path, digest):
+        lookup = mdast.check_app_md5(company_id, digest)
+        if lookup.status_code != 200:
+            _mono_http_error(lookup, 'Baseline lookup')
+        matches = lookup.json()
+        if isinstance(matches, list) and matches:
+            return matches[0]
+        uploaded = mdast.upload_application(path, str(architecture_type['type']))
+        if uploaded.status_code != 201:
+            _mono_http_error(uploaded, 'Baseline upload')
+        return uploaded.json()
+
+    try:
+        baseline_options = prepare_baseline(getattr(arguments, 'baseline', None), ensure_baseline_uploaded)
+    except (OSError, ValueError) as error:
+        logger.error('Cannot prepare baseline: %s', error)
+        sys.exit(ExitCode.SCAN_FAILED)
+
     logger.info(f"Creating scan for application {application['id']}")
     if testcase_id is not None:
-        create_dast_resp = mdast.create_auto_scan(project_id, profile_id, application['id'], architecture, testcase_id)
+        create_dast_resp = mdast.create_auto_scan(project_id, profile_id, application['id'], architecture, testcase_id, **baseline_options)
         scan_type = 'auto_stingray'
     elif appium_script_path is not None:
         create_dast_resp = mdast.create_appium_scan(project_id, profile_id, application['id'], architecture,
-                                                    appium_script_path)
+                                                    appium_script_path, **baseline_options)
         scan_type = 'auto_appium'
     else:
-        create_dast_resp = mdast.create_manual_scan(project_id, profile_id, application['id'], architecture)
+        create_dast_resp = mdast.create_manual_scan(project_id, profile_id, application['id'], architecture, **baseline_options)
         scan_type = 'manual'
     if create_dast_resp.status_code != 201:
         _mono_http_error(create_dast_resp, 'Error while creating scan')
 
     dast = create_dast_resp.json()
+    try:
+        check_baseline_ack(dast, baseline_options)
+    except ValueError as error:
+        logger.error('%s', error)
+        sys.exit(ExitCode.SCAN_FAILED)
     logger.info(f"Project and profile was created/found successfully."
                 f" Project id: {(dast.get('project') or {}).get('id')}, "
                 f"profile id: {(dast.get('profile') or {}).get('id')}")
@@ -910,6 +938,10 @@ def main():
     if not app_file or not os.path.isfile(app_file):
         logger.error(f'Downloaded application file was not found on disk: {app_file!r}')
         sys.exit(ExitCode.DOWNLOAD_FAILED)
+
+    if getattr(arguments, 'baseline', None) and os.path.splitext(app_file)[1].lower() not in ANDROID_EXTENSIONS:
+        logger.error('--baseline is supported for Android scans only')
+        sys.exit(ExitCode.INVALID_ARGS)
 
     if arguments.download_only is True:
         logger.info('Your application was downloaded!')
