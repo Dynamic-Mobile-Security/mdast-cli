@@ -86,3 +86,16 @@ def test_go_toolchain_matches_every_build_path():
     assert len(set(versions.values())) == 1, versions
     version = versions['.github/workflows/python-publish.yml']
     assert tuple(int(part) for part in version.split('.')) >= (1, 27, 3)
+
+
+def test_asset_http_hook_rejects_drift_before_modifying_sources(tmp_path):
+    assets = tmp_path / 'internal/sap/assets'
+    assets.mkdir(parents=True)
+    remote = assets / 'remote.go'
+    store = assets / 'store.go'
+    remote.write_text('client := &http.Client{}\n')
+    store.write_text('client := changedUpstreamClient()\n')
+    before = {p.name: p.read_bytes() for p in assets.iterdir()}
+    with pytest.raises(SystemExit, match='asset HTTP hook no longer matches upstream'):
+        build.configure_asset_http(tmp_path)
+    assert {p.name: p.read_bytes() for p in assets.iterdir()} == before

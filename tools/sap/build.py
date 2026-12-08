@@ -53,6 +53,25 @@ def configure_kernel_reader(source):
         shutil.copy2(ROOT / 'tools/sap' / name, source / 'internal/sap/assets' / name)
 
 
+def configure_asset_http(source):
+    """Bound public asset requests without changing Store authentication clients."""
+    updates = []
+    for name in ('remote.go', 'store.go'):
+        path = source / 'internal/sap/assets' / name
+        content = path.read_text()
+        old = 'client := &http.Client{}'
+        if content.count(old) != 1:
+            raise SystemExit('Pinned asset HTTP hook no longer matches upstream')
+        content = content.replace(old, 'client := assetHTTPClient()', 1)
+        if 'http.' not in content:
+            content = content.replace('\t"net/http"\n', '')
+        updates.append((path, content))
+    for path, content in updates:
+        path.write_text(content)
+    for name in ('asset_http.go', 'asset_http_test.go'):
+        shutil.copy2(ROOT / 'tools/sap' / name, source / 'internal/sap/assets' / name)
+
+
 def configure_dependencies(source, go, overrides):
     """Apply only checksum-verified security updates to pinned upstream modules."""
     for pin in overrides:
@@ -106,7 +125,9 @@ def main():
         configure_dependencies(source, args.go, pin['dependency_overrides'])
         configure_runtime_cache(source)
         configure_kernel_reader(source)
-        subprocess.run([args.go, 'test', '-mod=readonly', './internal/sap/assets', '-run', 'TestBufferedKernelArchive'],
+        configure_asset_http(source)
+        subprocess.run([args.go, 'test', '-mod=readonly', './internal/sap/assets',
+                        '-run', 'TestBufferedKernelArchive|TestAssetHTTP'],
                        cwd=source, check=True)
         subprocess.run([args.go, 'test', '-mod=readonly', './internal/sap/cachepath'],
                        cwd=source, check=True)
